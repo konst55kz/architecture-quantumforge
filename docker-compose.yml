@@ -1,0 +1,9 @@
+services:
+  bot:
+    build: .
+    volumes:
+      - .:/app
+      - hf_cache:/root/.cache/huggingface
+
+volumes:
+  hf_cache:

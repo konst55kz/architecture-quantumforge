@@ -1,4 +1,4 @@
-"""Создание векторного индекса FAISS из папки knowledge_base/.
+"""Создание векторного индекса FAISS из файлов .md и .txt в папке knowledge_base/.
 
 Запуск: python scripts/build_index.py
 """
@@ -22,9 +22,10 @@ CHUNK_OVERLAP = 150
 
 def load_documents():
     documents = []
-    for path in sorted(KNOWLEDGE_BASE.glob("*.md")):
+    for path in sorted(p for p in KNOWLEDGE_BASE.iterdir() if p.suffix in {".md", ".txt"}):
         text = path.read_text(encoding="utf-8")
-        title = text.splitlines()[0].lstrip("# ").strip()
+        # У .md заголовок в первой строке, для .txt берём имя файла.
+        title = text.splitlines()[0].lstrip("# ").strip() if path.suffix == ".md" else path.stem
         documents.append(Document(text, metadata={"source": path.relative_to(ROOT).as_posix(), "title": title}))
     return documents
 
@@ -61,7 +62,7 @@ def text_for_embedding(chunk):
 def main():
     documents = load_documents()
     if not documents:
-        sys.exit(f"В папке {KNOWLEDGE_BASE} нет файлов .md")
+        sys.exit(f"В папке {KNOWLEDGE_BASE} нет файлов .md и .txt")
     chunks = split_documents(documents)
     words = [len(c.page_content.split()) for c in chunks]
     print(f"Документов: {len(documents)}, чанков: {len(chunks)}")

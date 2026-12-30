@@ -1,0 +1,20 @@
+services:
+  bot:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - .:/app
+      - hf_cache:/root/.cache/huggingface
+
+  # Локальная LLM. Запускается только с профилем local.
+  ollama:
+    image: ollama/ollama
+    profiles: ["local"]
+    volumes:
+      - ollama_models:/root/.ollama
+
+volumes:
+  hf_cache:
+  ollama_models:

@@ -3,6 +3,7 @@
 Запуск: python scripts/build_index.py
 """
 import json
+import re
 import sys
 import time
 
@@ -16,8 +17,15 @@ from langchain_community.vectorstores.utils import DistanceStrategy
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-CHUNK_SIZE = 1000  # символов, примерно 150 слов
-CHUNK_OVERLAP = 150
+# Все размеры в словах. Задание требует связные чанки по 100-300 слов.
+CHUNK_WORDS = 200
+CHUNK_OVERLAP = 30
+MIN_WORDS = 100
+
+
+def count_words(text):
+    """Считает слова без знаков разметки."""
+    return len(re.findall(r"\w[\w-]*", text))
 
 
 def load_documents():
@@ -30,25 +38,41 @@ def load_documents():
     return documents
 
 
+def find_spans(text, splitter):
+    """Возвращает границы чанков. Короткий остаток присоединяется к предыдущему чанку."""
+    spans, position = [], 0
+    for piece in splitter.split_text(text):
+        start = text.index(piece, position)
+        spans.append((start, start + len(piece)))
+        position = start + 1
+    if len(spans) > 1 and count_words(text[slice(*spans[-1])]) < MIN_WORDS:
+        _, end = spans.pop()
+        spans[-1] = (spans[-1][0], end)
+    return spans
+
+
 def split_documents(documents):
     # Сначала режем по разделам, затем по абзацам, строкам и предложениям.
     splitter = RecursiveCharacterTextSplitter(
-        chunk_size=CHUNK_SIZE,
+        chunk_size=CHUNK_WORDS,
         chunk_overlap=CHUNK_OVERLAP,
-        separators=["\n## ", "\n\n", "\n", ". ", " ", ""],
-        add_start_index=True,
+        length_function=count_words,
+        separators=["\n## ", "\n\n", "\n", ". ", " "],
     )
     chunks = []
     for document in documents:
-        for number, chunk in enumerate(splitter.split_documents([document])):
-            start = chunk.metadata["start_index"]
-            first_line = document.page_content.count("\n", 0, start) + 1
-            chunk.metadata.update(
-                chunk_id=f"{document.metadata['source']}#{number}",
-                start_line=first_line,
-                end_line=first_line + chunk.page_content.count("\n"),
-            )
-            chunks.append(chunk)
+        text, source = document.page_content, document.metadata["source"]
+        for number, (start, end) in enumerate(find_spans(text, splitter)):
+            first_line = text.count("\n", 0, start) + 1
+            metadata = {
+                **document.metadata,
+                "chunk_id": f"{source}#{number}",
+                "start_index": start,
+                "start_line": first_line,
+                "end_line": first_line + text.count("\n", start, end),
+                "words": count_words(text[start:end]),
+            }
+            chunks.append(Document(text[start:end], metadata=metadata))
     return chunks
 
 
@@ -64,8 +88,14 @@ def main():
     if not documents:
         sys.exit(f"В папке {KNOWLEDGE_BASE} нет файлов .md и .txt")
     chunks = split_documents(documents)
-    words = [len(c.page_content.split()) for c in chunks]
+    # Файлы .txt это тесты безопасности, в статистику базы знаний они не входят.
+    thematic = [c for c in chunks if c.metadata["source"].endswith(".md")]
+    words = [c.metadata["words"] for c in thematic]
     print(f"Документов: {len(documents)}, чанков: {len(chunks)}")
+    print(f"Слов в чанке базы знаний: от {min(words)} до {max(words)}, в среднем {sum(words) / len(words):.0f}")
+    short = [f"{c.metadata['chunk_id']} ({c.metadata['words']})" for c in thematic if c.metadata["words"] < MIN_WORDS]
+    if short:
+        sys.exit(f"Чанки короче {MIN_WORDS} слов, дополните документы: " + ", ".join(short))
 
     print(f"Загрузка модели {EMBEDDING_MODEL}. В первый раз она скачивается из интернета.")
     embeddings = LocalEmbeddings()
@@ -92,9 +122,11 @@ def main():
     info = {
         "model": EMBEDDING_MODEL,
         "dimension": dimension,
-        "documents": len(documents),
-        "chunks": len(chunks),
-        "chunk_size": CHUNK_SIZE,
+        "documents": sum(d.metadata["source"].endswith(".md") for d in documents),
+        "chunks": len(thematic),
+        "test_chunks": len(chunks) - len(thematic),
+        "chunk_words": CHUNK_WORDS,
+        "min_words": MIN_WORDS,
         "chunk_overlap": CHUNK_OVERLAP,
         "words_min": min(words),
         "words_avg": round(sum(words) / len(words)),

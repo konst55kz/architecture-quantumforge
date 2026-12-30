@@ -1,12 +1,14 @@
 {
   "model": "BAAI/bge-m3",
   "dimension": 1024,
-  "documents": 44,
-  "chunks": 44,
-  "chunk_size": 1000,
-  "chunk_overlap": 150,
-  "words_min": 7,
-  "words_avg": 77,
-  "words_max": 113,
-  "embedding_seconds": 13.2
+  "documents": 43,
+  "chunks": 43,
+  "test_chunks": 1,
+  "chunk_words": 200,
+  "min_words": 100,
+  "chunk_overlap": 30,
+  "words_min": 115,
+  "words_avg": 132,
+  "words_max": 177,
+  "embedding_seconds": 35.0
 }
